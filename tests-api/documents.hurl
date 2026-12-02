@@ -35,3 +35,10 @@ GET {{base}}/api/documents/X-99999
 HTTP 404
 [Asserts]
 jsonpath "$.erreur" exists
+
+# Recherche d'un titre absent (parcourt tout le catalogue) -> < 300 ms
+GET {{base}}/api/documents?titre=germinal
+HTTP 200
+[Asserts]
+jsonpath "$" count == 0
+duration < 300
