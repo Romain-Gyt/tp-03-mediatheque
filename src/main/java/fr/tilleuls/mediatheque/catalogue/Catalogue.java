@@ -6,23 +6,32 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
 
 /**
  * Le catalogue des documents de la médiathèque.
  */
 public class Catalogue {
 
-    private final List<Document> documents = new ArrayList<>();
+    private static final Pattern ACCENTS = Pattern.compile("\\p{M}");
 
-    public synchronized void ajouter(Document document) {
-        documents.add(document);
+    private record EntreeCatalogue(Document document, String titreNormalise) {
+    }
+
+    private final List<EntreeCatalogue> entrees = new CopyOnWriteArrayList<>();
+    private final Map<String, Document> parCode = new ConcurrentHashMap<>();
+
+    public void ajouter(Document document) {
+        entrees.add(new EntreeCatalogue(document, sansAccents(document.titre())));
+        parCode.put(document.code(), document);
     }
 
     public Optional<Document> parCode(String code) {
-        return documents.stream()
-                .filter(document -> document.code().equals(code))
-                .findFirst();
+        return Optional.ofNullable(parCode.get(code));
     }
 
     /**
@@ -30,12 +39,12 @@ public class Catalogue {
      *
      * @return au plus {@code maximum} documents, dans l'ordre du catalogue
      */
-    public synchronized List<Document> rechercherParTitre(String texte, int maximum) {
+    public List<Document> rechercherParTitre(String texte, int maximum) {
         String recherche = sansAccents(texte);
         List<Document> resultats = new ArrayList<>();
-        for (Document document : documents) {
-            if (sansAccents(document.titre()).contains(recherche)) {
-                resultats.add(document);
+        for (EntreeCatalogue entree : entrees) {
+            if (entree.titreNormalise().contains(recherche)) {
+                resultats.add(entree.document());
                 if (resultats.size() == maximum) {
                     break;
                 }
@@ -45,12 +54,11 @@ public class Catalogue {
     }
 
     public int taille() {
-        return documents.size();
+        return entrees.size();
     }
 
     static String sansAccents(String texte) {
-        return Normalizer.normalize(texte, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "")
-                .toLowerCase(Locale.ROOT);
+        String decompose = Normalizer.normalize(texte, Normalizer.Form.NFD);
+        return ACCENTS.matcher(decompose).replaceAll("").toLowerCase(Locale.ROOT);
     }
 }

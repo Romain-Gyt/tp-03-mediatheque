@@ -83,6 +83,66 @@ jobs:
         with:
           name: hurl-report
           path: target/hurl-report/
+
+  performance:
+    needs: tests-api
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Installer JMeter 5.6.3
+        run: |
+          curl -fsSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz -o /tmp/jmeter.tgz
+          tar -xzf /tmp/jmeter.tgz -C /tmp
+          sudo mv /tmp/apache-jmeter-5.6.3 /opt/jmeter
+
+      - name: Construire l'API
+        run: ./mvnw -B package -DskipTests
+
+      - name: Lancer le test de charge JMeter (20 usagers) et vérifier P95 < 300 ms
+        run: |
+          java -jar target/mediatheque-api.jar > api.log 2>&1 &
+          API_PID=$!
+          trap "kill $API_PID 2>/dev/null || true" EXIT
+          
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          
+          /opt/jmeter/bin/jmeter -n \
+            -t perf/recherche.jmx \
+            -Jutilisateurs=20 \
+            -l target/resultats.jtl \
+            -e -o target/rapport-jmeter
+          
+          python3 -c '
+          import csv, math, sys
+          with open("target/resultats.jtl") as f:
+              r = csv.DictReader(f)
+              times = sorted(int(row["elapsed"]) for row in r)
+          idx = max(0, math.ceil(0.95 * len(times)) - 1)
+          p95 = times[idx]
+          print(f"Nombre de requêtes : {len(times)} | P95 = {p95} ms")
+          if p95 >= 300:
+              print(f"ÉCHEC : P95 ({p95} ms) >= 300 ms", file=sys.stderr)
+              sys.exit(1)
+          '
+
+      - name: Publier le rapport HTML JMeter
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-report
+          path: target/rapport-jmeter/
+
   mutation:
     needs: tests-unitaires
     runs-on: ubuntu-latest
