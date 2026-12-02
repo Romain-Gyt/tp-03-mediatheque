@@ -268,7 +268,9 @@ public class ServeurApi {
         // Durcissement HTTP (OWASP ZAP)
         echange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         echange.getResponseHeaders().set("X-Frame-Options", "DENY");
-        echange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+        echange.getResponseHeaders().set("Content-Security-Policy",
+                "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        echange.getResponseHeaders().set("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
         echange.sendResponseHeaders(statut, corps.length);
         try (OutputStream sortie = echange.getResponseBody()) {
             sortie.write(corps);
